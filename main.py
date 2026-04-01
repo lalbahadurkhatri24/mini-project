@@ -5,7 +5,9 @@ from typing import Optional
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from typing import List, Optional
 from dotenv import load_dotenv
+from supabase_service import SupabaseService
 
 # Load environment variables
 load_dotenv()
@@ -23,6 +25,56 @@ app.add_middleware(
 
 SERPER_API_KEY = os.getenv("SERPER_API_KEY")
 SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
+
+# Marketplace Data Model
+class Product(BaseModel):
+    id: Optional[int] = None
+    name: str
+    category: str
+    price: int
+    seller: str
+    image: str
+    rating: float = 4.5
+    description: Optional[str] = None
+    quantity: int = 1
+
+class Order(BaseModel):
+    product_id: int
+    product_name: str
+    amount: int
+    buyer_name: Optional[str] = "Guest Farmer"
+    status: Optional[str] = "completed"
+
+# In-memory product store
+products_db = [
+    {
+        "id": 1,
+        "name": "Premium Wheat Seeds (5kg)",
+        "category": "seeds",
+        "price": 450,
+        "seller": "Kisan Agro Traders",
+        "image": "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&q=80&w=400",
+        "rating": 4.8
+    },
+    {
+        "id": 2,
+        "name": "Organic NPK Fertilizer (50kg)",
+        "category": "fertilizers",
+        "price": 1200,
+        "seller": "Green Earth Solutions",
+        "image": "https://images.unsplash.com/photo-1628522303572-88d407840ec2?auto=format&fit=crop&q=80&w=400",
+        "rating": 4.5
+    },
+    {
+        "id": 3,
+        "name": "Heavy Duty Hand Trowel",
+        "category": "tools",
+        "price": 250,
+        "seller": "AgriTools India",
+        "image": "https://images.unsplash.com/photo-1416879598555-46fd68b12204?auto=format&fit=crop&q=80&w=400",
+        "rating": 4.9
+    }
+]
 
 # Placeholder for SarvamAI (adjust based on actual SDK usage)
 # Note: Re-importing inside functions if needed or global
@@ -141,6 +193,57 @@ async def handle_farmer_request(
         "ai_response": ai_response,
         "diagnosis": vision_diagnosis
     }
+
+@app.get("/api/products", response_model=List[Product])
+async def get_products():
+    return SupabaseService.get_products()
+
+@app.post("/api/products")
+async def add_product(
+    name: str = Form(...),
+    category: str = Form(...),
+    price: int = Form(...),
+    seller: str = Form(...),
+    description: Optional[str] = Form(None),
+    quantity: int = Form(1),
+    image: UploadFile = File(...)
+):
+    try:
+        # 1. Upload the image to Supabase Storage
+        file_bytes = await image.read()
+        image_url = SupabaseService.upload_image(file_bytes, image.filename, image.content_type)
+        
+        if not image_url:
+            raise HTTPException(status_code=500, detail="Image upload failed.")
+        
+        # 2. Insert the product into the products table
+        product_data = {
+            "name": name,
+            "category": category,
+            "price": price,
+            "seller": seller,
+            "description": description,
+            "quantity": quantity,
+            "image": image_url
+        }
+        
+        SupabaseService.add_product(product_data)
+        
+        return {"status": "success", "message": "Product listed successfully with cloud storage!"}
+    except Exception as e:
+        print(f"Error listing product: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/orders")
+async def create_order(order: Order):
+    try:
+        result = SupabaseService.add_order(order.model_dump())
+        if not result:
+            raise HTTPException(status_code=500, detail="Failed to record order.")
+        return {"status": "success", "message": "Order recorded successfully", "order": result}
+    except Exception as e:
+        print(f"Error creating order: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/")
 async def root():
