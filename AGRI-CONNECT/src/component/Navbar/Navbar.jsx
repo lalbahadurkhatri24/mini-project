@@ -17,7 +17,7 @@ const Navbar = () => {
             <div className="navbar-container">
                 <Link to="/" className="navbar-logo">
                     <span className="logo-icon">🌿</span>
-                    <span className="logo-text">Agri-connect</span>
+                    <span className="logo-text">Agrivision</span>
                 </Link>
 
                 <div className="navbar-links desktop-only">
